@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Source check</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink:#1c1b19; --soft:#66625b; --line:#dcd8d0; --fix:#c2162b; --look:#8f5a00; --holds:#1d6f42; --desk:#efece6; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--desk); color:var(--ink); font:15px/1.45 "Segoe UI",system-ui,sans-serif }
+  form { position:sticky; top:0; z-index:1; display:flex; gap:10px; align-items:flex-start; padding:14px max(20px,calc(50vw - 560px)); background:var(--desk); border-bottom:1px solid var(--line) }
+  #in { flex:1; min-height:42px; max-height:140px; overflow:auto; padding:9px 12px; background:#fff; border:1px solid #a8a297; border-radius:4px }
+  #in:empty::before { content:attr(data-hint); color:var(--soft) }
+  button { height:42px; padding:0 20px; border:0; border-radius:4px; background:var(--ink); color:#fff; font:600 15px/1 inherit; font-family:inherit; cursor:pointer }
+  button:disabled { opacity:.45; cursor:default }
+  :focus-visible { outline:3px solid #5b8def; outline-offset:1px }
+  #sum { position:sticky; top:71px; z-index:1; max-width:1120px; margin:0 auto; padding:14px 20px 10px; background:var(--desk); min-height:24px; color:var(--soft) }
+  #sum b { color:var(--ink) }
+  #sum button { height:auto; padding:0; background:none; color:var(--ink); font:inherit; text-decoration:underline; text-underline-offset:3px }
+  main { max-width:1120px; margin:14px auto 80px; background:#fff; padding:34px 0 60px; box-shadow:0 1px 0 var(--line) }
+  main:empty { display:none }
+  .row { display:grid; grid-template-columns:minmax(0,1fr) 370px; gap:0 34px; padding:0 30px 0 56px }
+  .row > :first-child { font:18px/1.62 Charter,"Bitstream Charter","Sitka Text",Cambria,Georgia,serif; margin:0 0 .85em; max-width:66ch }
+  .row > h1:first-child { font-size:33px; line-height:1.16; margin-bottom:.7em; font-weight:700 }
+  .row > h2:first-child { font-size:24px; line-height:1.25; margin-top:.9em; font-weight:700 }
+  .row > h3:first-child, .row > h4:first-child { font-size:19px; margin-top:.7em; font-weight:700 }
+  .row > .li { padding-left:20px; position:relative } .li::before { content:"•"; position:absolute; left:3px }
+  .s a { color:inherit; text-decoration:underline; text-decoration-color:#bbb4a7; text-underline-offset:3px }
+  .fix .s, .s.fix { text-decoration:underline wavy var(--fix) 1.5px; text-underline-offset:5px; text-decoration-skip-ink:none }
+  .s.look { text-decoration:underline wavy var(--look) 1.5px; text-underline-offset:5px; text-decoration-skip-ink:none }
+  .s.fix a, .s.look a { text-decoration:none; background:#f3f0ea }
+  .s.wait { background:linear-gradient(90deg,#f6f3ee,#ebe6dc,#f6f3ee) 0/200% 100%; animation:w 1.6s linear infinite } @keyframes w { to { background-position:-200% 0 } }
+  .note { margin:4px 0 14px; padding-left:12px; border-left:3px solid var(--line); font-size:14px; overflow-wrap:anywhere }
+  .note b { display:block } .note a { color:var(--soft) } .note q { color:var(--soft) }
+  .note.fix { border-color:var(--fix) } .note.fix b { color:var(--fix) }
+  .note.look { border-color:var(--look) } .note.look b { color:var(--look) }
+  .note.holds { border-color:var(--holds) } .note.holds b { color:var(--holds) }
+  @media (max-width:860px) { .row { grid-template-columns:minmax(0,1fr); padding:0 20px } }
+  @media (prefers-reduced-motion:reduce) { .s.wait { animation:none } }
+</style>
+
+<form id="f">
+  <div id="in" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Address of an article, or the draft itself" data-hint="Address of an article, or paste the draft itself with its links"></div>
+  <button>Check</button>
+</form>
+<p id="sum" role="status"></p>
+<main id="out"></main>
+
+<script>
+const $ = id => document.getElementById(id), el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text ?? '' })
+const LABEL = { fix: 'Fix', look: 'Look at this', holds: 'The source says so' }
+let links, spans, notes, state, end
+
+// a paragraph with its sentences marked; everything from other pages goes in as text, never as HTML
+function row(block) {
+  const r = el('div', 'row'), body = el(/^h[1-4]$/.test(block.tag) ? block.tag : 'div', block.tag === 'li' ? 'li' : ''), side = el('div')
+  let rest = block.text
+  for (const s of new Set(block.links.map(i => links[i].sentence))) {
+    const at = rest.indexOf(s); if (at < 0) continue
+    body.append(rest.slice(0, at)); rest = rest.slice(at + s.length)
+    const span = el('span', 's wait'); let t = s
+    for (const i of block.links.filter(i => links[i].sentence === s)) {
+      const k = t.indexOf(links[i].anchor); spans[i] = span
+      if (k < 0 || !links[i].anchor) continue
+      span.append(t.slice(0, k)); t = t.slice(k + links[i].anchor.length)
+      span.append(Object.assign(el('a', '', links[i].anchor), { href: links[i].url, target: '_blank', rel: 'noopener noreferrer' }))
+    }
+    span.append(t); body.append(span)
+  }
+  body.append(rest)
+  for (const i of block.links) side.append(notes[i] = el('div'))
+  r.append(body, side); return r
+}
+
+const RANK = ['fix', 'look', 'holds', 'hint', 'pointer']
+function show(e) {
+  state[e.i] = e.status
+  const span = spans[e.i], n = notes[e.i], mates = links.map((_, i) => i).filter(i => spans[i] === span && state[i])
+  if (span) span.className = 's ' + RANK.find(r => mates.some(i => state[i] === r))
+  if (!LABEL[e.status]) return
+  n.className = 'note ' + e.status
+  const src = Object.assign(el('a', '', new URL(links[e.i].url).hostname.replace('www.', '')), { href: links[e.i].url, target: '_blank', rel: 'noopener noreferrer' })
+  n.replaceChildren(el('b', '', LABEL[e.status]), e.why ? e.why + ' ' : '', ...(e.quote ? [el('q', '', e.quote), ' '] : []), src)
+}
+
+function sum() {
+  const c = k => state.filter(s => s === k).length, open = links.length - state.filter(Boolean).length
+  const jump = (k, text) => c(k) ? Object.assign(el('button', '', c(k) + text), { onclick: () => next(k) }) : c(k) + text
+  $('sum').replaceChildren(el('b', '', `${links.length} sources`), ': ', jump('fix', ' to fix'), ', ', jump('look', ' to look at'), ', ', jump('holds', ' hold'), `, ${c('pointer') + c('hint')} only point somewhere` + (open ? `, ${open} still being read` : '') + (end || ''))
+}
+
+// each click goes to the next one of its kind, from the top again after the last
+function next(kind) {
+  const all = [...document.querySelectorAll('.note.' + kind)], y = n => n.getBoundingClientRect().top
+  const n = all.find(n => y(n) > innerHeight / 2 + 20) || all[0]
+  n.closest('.row').scrollIntoView({ block: 'center' })
+}
+
+$('f').onsubmit = async ev => {
+  ev.preventDefault()
+  const text = $('in').innerText.trim(), url = /^https?:\/\/\S+$/.test(text) ? text : ''
+  if (!text) return $('in').focus()
+  const b = ev.submitter || $('f').querySelector('button'); b.disabled = true; $('out').replaceChildren(); $('sum').textContent = 'Reading the article'
+  try {
+    const res = await fetch('/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(url ? { url } : { html: $('in').innerHTML }) })
+    if (!res.ok) throw Error('The server answered ' + res.status)
+    const lines = res.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = ''
+    for (;;) {
+      const { done, value } = await lines.read(); if (done) break
+      buf += value; const parts = buf.split('\n'); buf = parts.pop()
+      for (const e of parts.map(JSON.parse)) {
+        if (e.type === 'error') throw Error(e.why)
+        if (e.type === 'article') {
+          links = e.links; spans = []; notes = []; state = Array(links.length).fill(''); end = ''
+          $('out').append(...[{ tag: 'h1', text: e.title, links: [] }, ...e.blocks].map(row))
+        }
+        if (e.type === 'link') show(e)
+        if (e.type === 'done') end = `. ${e.seconds} seconds, ${e.cents} cents`
+        if (links) sum()
+      }
+    }
+  } catch (err) { $('sum').textContent = 'That didn’t work: ' + err.message }
+  b.disabled = false
+}
+$('in').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && $('in').innerText.trim().startsWith('http')) { e.preventDefault(); $('f').requestSubmit() } }
+</script>
+</html>
