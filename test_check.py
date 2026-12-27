@@ -1,4 +1,9 @@
 """Every case here went wrong once on a real article. Run: python test_check.py"""
+import time
+
+import pymupdf
+
+import check
 from check import article, guard, home, leans, missing, numbers, on_page, quotations, shows, verdict
 
 # an article ABOUT 404 pages is not a missing page
@@ -49,6 +54,14 @@ for bad in ("http://127.0.0.1/", "http://169.254.169.254/latest", "http://[::1]/
     except ValueError:
         continue
     raise AssertionError(bad)
+# a number that stands in the paper and not in its abstract; and arXiv asks for 15 seconds between two requests
+paper = pymupdf.open()
+paper.new_page().insert_text((50, 50), "81% of 269 constraints are preserved")
+web = {"/robots.txt": b"User-agent: *\nCrawl-delay: 1", "/abs/1": b"<title>[1] A paper</title>" + b"Abstract. " * 80, "/pdf/1": paper.tobytes()}
+real, check.get, t0 = check.get, lambda url, *a: (web[url[len("https://arxiv.org"):]], url), time.time()
+assert "81% of 269" in check.read("https://arxiv.org/abs/1")["text"] and time.time() - t0 >= 1
+check.get = real
+
 # a paper linked under the wrong number
 physics = dict(state="ok", title="[1706.03763] The higher spin Laplace operator in several vector variables", text="Abstract. " * 80)
 named = dict(sentence="The paper Attention Is All You Need describes the design.", anchor="Attention Is All You Need", url="", par="")

@@ -48,7 +48,7 @@ def get(url, timeout=25, limit=6_000_000):
     return r.read(limit), r.geturl()
 
 
-robots, hosts, lock = {}, {}, threading.Lock()
+robots, hosts, last, lock = {}, {}, {}, threading.Lock()
 
 
 def allowed(url):
@@ -61,6 +61,16 @@ def allowed(url):
             rp.parse([])
         robots[root] = rp
     return robots[root].can_fetch("source-check", url)
+
+
+def polite(url):
+    """get(), but no faster than the site's robots.txt asks. allowed() has to come first."""
+    root = "{0.scheme}://{0.netloc}".format(urlsplit(url))
+    time.sleep(max(0, last.get(root, 0) + min(robots[root].crawl_delay("source-check") or 0, 20) - time.time()))
+    try:
+        return get(url)
+    finally:
+        last[root] = time.time()
 
 
 def plain(raw):
@@ -82,7 +92,13 @@ def read(url):
         try:
             if not allowed(url):
                 return dict(state="unread", why="its robots.txt asks programs to stay away")
-            raw, final = get(url)
+            raw, final = polite(url)
+            more = b""
+            if "//arxiv.org/abs/" in url:  # the abstract leaves out most numbers of the paper
+                try:
+                    more = polite(url.replace("/abs/", "/pdf/"))[0]
+                except OSError:
+                    pass
         except urllib.error.HTTPError as e:
             if e.code in (404, 410):
                 return dict(state="gone", why=f"the address answers {e.code}")
@@ -96,7 +112,7 @@ def read(url):
             return dict(state="unread", why=str(e))
     m = re.search(rb"(?is)<title[^>]*>(.*?)</title>", raw)
     title = BeautifulSoup(m.group(1), "lxml").get_text().strip()[:160] if m else ""
-    text = re.sub(r"\s+", " ", plain(raw)).strip()
+    text = re.sub(r"\s+", " ", plain(raw) + " " + plain(more)).strip()
     if missing(title):
         return dict(state="gone", why="the page says it doesn't exist", title=title)
     if home(url, final):

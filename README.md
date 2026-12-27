@@ -53,4 +53,4 @@ You need Python 3.11 or newer and [Claude Code](https://code.claude.com), signed
 
 Paste an address, or the draft itself with its links.
 
-It asks each site's robots.txt first, sends one request at a time to a site, and doesn't open addresses inside your own network. It has no login. Put one in front of it before other people can reach it.
+It asks each site's robots.txt first, sends one request at a time to a site, waits as long as the site asks for, and doesn't open addresses inside your own network. It has no login. Put one in front of it before other people can reach it.
